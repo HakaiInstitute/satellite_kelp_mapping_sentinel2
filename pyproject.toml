@@ -7,7 +7,6 @@ dependencies = [
     "fiona>=1.10.1",
     "geopandas>=1.1.1",
     "habitat-mapper[cuda]>=0.17.0",
-    "jupyter>=1.1.1",
     "loguru>=0.7.3",
     "numpy>=2.3.5",
     "pandas>=2.3.3",

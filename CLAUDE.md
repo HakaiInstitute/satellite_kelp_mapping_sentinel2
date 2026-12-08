@@ -20,14 +20,16 @@ uv pip install -e .
 
 ## Project Structure
 
-Two sequential Jupyter notebooks in `notebooks/`:
+CLI package in `src/sentinel2/`, entry point `s2-kelp` (Typer):
 
-1. `1_download_s2_and_segment.ipynb` — Download S2 scenes from Copernicus, run kelp-o-matic segmentation, mask using SCL band
-2. `2_accumulate_kelp_segs_to_large_tif.ipynb` — Accumulate per-scene kelp TIFs into a Zarr store on a 10m BC Albers grid, then export COG GeoTIFFs
+- `cli.py` — `s2-kelp segment YEAR` and `s2-kelp accumulate YEAR`
+- `config.py` — defaults (working root, shapefiles, date window) and output path helpers
+- `segment.py` — search/download S2 scenes from Copernicus, run kelp-o-matic segmentation, mask using SCL band
+- `accumulate.py` — accumulate per-scene kelp TIFs into a Zarr store on a 10m BC Albers grid, then export COG GeoTIFFs
 
-Notebooks must run in order. Both notebooks produce 0.5-1TB per year — update `WORKING_ROOT`/`ROOT_DIR` paths accordingly.
+Run `segment` before `accumulate`. Both produce 0.5-1TB per year — use `--working-root` (or `SKEMA_WORKING_ROOT`). See README.md for outputs and storage layout.
 
-Shapefiles in `/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/"`:
+Shapefiles in `/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/`:
 - `BC_KelpSearchArea_20mbathy_120mbuffer.shp` — Area of interest for searches
 - `BC_KelpSearchArea_20mbathy.shp` — Known kelp distribution for filtering results
 
@@ -38,10 +40,10 @@ Shapefiles in `/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/"`:
 - **Zarr compression**: Blosc+ZSTD, 1024x1024 chunks
 - **COG GeoTIFFs**: DEFLATE compression, 512x512 tiles, overviews at 2/4/8/16x
 - **Logging**: Uses `loguru` (`LOGURU_LEVEL` env var to control level)
-- **Distributed compute**: Dask local cluster (notebook 2)
+- **Distributed compute**: Dask local cluster (`accumulate`)
 
 ## Prerequisites
 
 - Copernicus credentials configured per https://esa-philab.github.io/phidown/user_guide.html
-- SKeMa model downloaded from HuggingFace to `~/onnx_models/Unet_tu-maxvit_tiny_tf_512_20250818_164043.onnx`
-- No formal test suite — validation is via notebook execution and visual inspection
+- SKeMa model downloaded from HuggingFace to `~/onnx_models/Unet_tu-maxvit_tiny_tf_512_20260222.onnx`
+- No formal test suite — validation is via running the CLI and visual inspection
