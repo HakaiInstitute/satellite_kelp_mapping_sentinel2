@@ -1,37 +1,37 @@
-#!/usr/bin/env python
-# coding: utf-8
+"""Accumulate per-scene kelp TIFs into a Zarr store and export COG GeoTIFFs."""
 
 import os
+import shutil
 from glob import glob
 from pathlib import Path
 
-import dask.distributed
 import geopandas as gpd
 import numpy as np
 import rasterio as rio
 import rioxarray as rxr
 import xarray as xr
 import xarray_regrid as xrr
+import zarr
 import zarr.codecs
+from loguru import logger
 from rasterio.warp import Resampling
+from rasterio.windows import Window
 from tqdm.auto import tqdm
 
-os.environ["LOGURU_LEVEL"] = "INFO"
-from loguru import logger
+from sentinel2.config import (
+    GRID_RESOLUTION_M,
+    TARGET_CRS,
+    product_path,
+    year_dir,
+    zarr_path as get_zarr_path,
+)
 
-
-YEARS_TO_PROCESS = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016]
-TARGET_CRS = "EPSG:3005"  # BC Albers
-ROOT_DIR = "/mnt/data2/SKeMa"
-KSA_BUF_PATH = "/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/BC_KelpSearchArea_20mbathy_120mbuffer.shp"
-
-
-try:
-    client = dask.distributed.get_client()
-except ValueError:
-    client = dask.distributed.Client(processes=False)
-
-print(client.dashboard_link)
+# Zarr layer -> suffix used in the output COG filename
+LAYER_PRODUCT_NAMES = {
+    "kelp_count": "kelp_detections",
+    "observation_count": "observations",
+    "kelp_frequency": "kelp_fraction",
+}
 
 
 def find_target_indices(mask_bounds, target_x, target_y):
@@ -85,8 +85,6 @@ def initialize_zarr_store(zarr_path, target_dataset, chunk_size=(1024, 1024)):
 
     # Remove existing store if it exists
     if os.path.exists(zarr_path):
-        import shutil
-
         shutil.rmtree(zarr_path)
 
     # Create dataset with proper structure
@@ -300,7 +298,6 @@ def finalize_zarr(zarr_path):
     logger.info("Zarr store finalized")
 
 
-
 def create_tif_from_zarr(
     ds: xr.Dataset,
     output_tif: Path,
@@ -311,9 +308,6 @@ def create_tif_from_zarr(
     Create a Cloud-Optimized GeoTIFF from zarr using memory-efficient windowed writing.
     Ensures proper spatial reference information is preserved.
     """
-    import rasterio
-    from rasterio.windows import Window
-
     logger.info(f"Creating COG from zarr layer '{layer}' using windowed writing")
 
     if layer not in ds.data_vars:
@@ -358,7 +352,7 @@ def create_tif_from_zarr(
     logger.info(f"Output Transform: {transform}")
 
     # Write in windows to control memory usage
-    with rasterio.open(output_tif, "w", **profile) as dst:
+    with rio.open(output_tif, "w", **profile) as dst:
         # Write CRS tags explicitly as backup
         dst.update_tags(ns="rio", crs=str(crs))
 
@@ -393,7 +387,7 @@ def create_tif_from_zarr(
         dst.update_tags(ns="rio_overview", resampling="average")
 
     # Verify the output has proper spatial reference
-    with rasterio.open(output_tif, "r") as src:
+    with rio.open(output_tif, "r") as src:
         if src.crs is not None:
             logger.info(f"✅ Created TIF with CRS: {src.crs}")
             logger.info(f"   Bounds: {src.bounds}")
@@ -403,92 +397,56 @@ def create_tif_from_zarr(
     logger.info(f"Created tif: {output_tif}")
 
 
-def main():
-    for year in YEARS_TO_PROCESS:
-        zarr_path = f"{ROOT_DIR}/s2l2a_{year}_q3_lt50cc.zarr"
-        tif_pattern = f"{ROOT_DIR}/{year}/*kelp_masked.tif"
-
-        # Load search area
-        gdf = gpd.read_file(KSA_BUF_PATH)
-        gdf = gdf.to_crs(TARGET_CRS)
-
-        bounds = gdf.total_bounds
-        w, s, e, n = bounds
-
-        # Create target grid
-        logger.debug("Creating target dataset")
-        target_grid = xrr.Grid(
-            north=n, east=e, south=s, west=w, resolution_lat=10.0, resolution_lon=10.0
+def accumulate_year(year: int, working_root: Path, ksa_path: Path) -> None:
+    """Accumulate all `*kelp_masked.tif` files for `year` and export COGs."""
+    zarr_path = str(get_zarr_path(working_root, year))
+    tif_files = sorted(glob(str(year_dir(working_root, year) / "*kelp_masked.tif")))
+    if not tif_files:
+        raise FileNotFoundError(
+            f"No *kelp_masked.tif files in {year_dir(working_root, year)}. "
+            "Run `s2-kelp segment` first."
         )
 
-        target_dataset = target_grid.create_regridding_dataset(lat_name="y", lon_name="x")
+    # Target grid: 10 m BC Albers covering the kelp search area
+    gdf = gpd.read_file(ksa_path).to_crs(TARGET_CRS)
+    w, s, e, n = gdf.total_bounds
+    target_grid = xrr.Grid(
+        north=n,
+        east=e,
+        south=s,
+        west=w,
+        resolution_lat=GRID_RESOLUTION_M,
+        resolution_lon=GRID_RESOLUTION_M,
+    )
+    target_dataset = target_grid.create_regridding_dataset(lat_name="y", lon_name="x")
 
-        # Initialize zarr store
-        initialize_zarr_store(zarr_path, target_dataset, chunk_size=(1024, 1024))
+    initialize_zarr_store(zarr_path, target_dataset, chunk_size=(1024, 1024))
 
-        # Get list of all tif files to process
-        tif_files = glob(tif_pattern)
-
-        logger.info(f"Found {len(tif_files)} files to process")
-
-        # Process each file incrementally
-        success_count = 0
-        for i, tif_file in enumerate(tqdm(tif_files)):
-            logger.debug(
-                f"Processing file {i + 1}/{len(tif_files)}: {os.path.basename(tif_file)}"
-            )
-
-            success = process_file_to_zarr(
-                tif_file, zarr_path, target_dataset.x, target_dataset.y
-            )
-
-            if success:
-                success_count += 1
-
-            # Optional: Consolidate metadata periodically for better performance
-            if (i + 1) % 100 == 0:
-                logger.info(f"Consolidating metadata after {i + 1} files...")
-                zarr.consolidate_metadata(zarr_path)
-
-        logger.info(f"Successfully processed {success_count}/{len(tif_files)} files")
-
-        # Finalize the zarr store (calculate frequency, apply final masks)
-        finalize_zarr(zarr_path)
-
-        # Display summary
-        ds_final = xr.open_zarr(zarr_path, consolidated=True)
-        logger.info(f"Final dataset shape: {ds_final.kelp_count.shape}")
-        logger.info(
-            f"Total observations: {int(ds_final.observation_count.sum().compute())}"
+    logger.info(f"Found {len(tif_files)} files to process")
+    success_count = 0
+    for i, tif_file in enumerate(tqdm(tif_files)):
+        logger.debug(
+            f"Processing file {i + 1}/{len(tif_files)}: {os.path.basename(tif_file)}"
         )
-        logger.info(f"Total kelp detections: {int(ds_final.kelp_count.sum().compute())}")
+        if process_file_to_zarr(
+            tif_file, zarr_path, target_dataset.x, target_dataset.y
+        ):
+            success_count += 1
+        if (i + 1) % 100 == 0:
+            logger.info(f"Consolidating metadata after {i + 1} files...")
+            zarr.consolidate_metadata(zarr_path)
+    logger.info(f"Successfully processed {success_count}/{len(tif_files)} files")
 
+    finalize_zarr(zarr_path)
 
-        ds = xr.open_zarr(zarr_path, consolidated=True)
+    ds = xr.open_zarr(zarr_path, consolidated=True)
+    logger.info(f"Final dataset shape: {ds.kelp_count.shape}")
+    logger.info(f"Total observations: {int(ds.observation_count.sum().compute())}")
+    logger.info(f"Total kelp detections: {int(ds.kelp_count.sum().compute())}")
 
-        layer2name = {
-            "kelp_count": "kelp_detections",
-            "observation_count": "observations",
-            "kelp_frequency": "kelp_fraction",
-        }
-        for layer_name in list(set(ds.data_vars) - {"spatial_ref"}):
-            if layer_name == "kelp_frequency":
-                continue
-
-            fname = f"{ROOT_DIR}/{year}q3_BC_s2l2a_{layer2name[layer_name]}.tif"
-
-            if Path(fname).exists():
-                print(f"{fname} already exists, skipping")
-                continue
-
-            create_tif_from_zarr(
-                ds,
-                fname,
-                layer_name,
-                window_size=2048,
-            )
-
-
-
-if __name__ == "__main__":
-    main()
+    for layer_name, product_name in LAYER_PRODUCT_NAMES.items():
+        out_path = product_path(working_root, year, product_name)
+        if out_path.exists():
+            logger.info(f"{out_path} already exists, skipping")
+            continue
+        create_tif_from_zarr(ds, out_path, layer_name, window_size=2048)
