@@ -1,0 +1,8 @@
+[default]
+aws_access_key_id = YOUR_KEY
+aws_secret_access_key = YOUR_SECRET
+aws_region = eu-central-1
+host_base = eodata.dataspace.copernicus.eu
+host_bucket = eodata.dataspace.copernicus.eu
+use_https = true
+check_ssl_certificate = true
