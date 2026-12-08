@@ -3,7 +3,6 @@ name = "sentinel2"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "coiled>=1.129.2",
     "dask[distributed]>=2025.11.0",
     "fiona>=1.10.1",
     "geopandas>=1.1.1",
@@ -15,8 +14,6 @@ dependencies = [
     "phidown>=0.1.22",
     "rasterio>=1.4.3",
     "rioxarray>=0.20.0",
-    "s3fs>=2025.10.0",
-    "scipy>=1.16.3",
     "shapely>=2.1.2",
     "tqdm>=4.67.1",
     "xarray>=2025.11.0",

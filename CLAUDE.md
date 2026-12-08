@@ -20,13 +20,12 @@ uv pip install -e .
 
 ## Project Structure
 
-Three sequential Jupyter notebooks in `notebooks/`:
+Two sequential Jupyter notebooks in `notebooks/`:
 
 1. `1_download_s2_and_segment.ipynb` — Download S2 scenes from Copernicus, run kelp-o-matic segmentation, mask using SCL band
 2. `2_accumulate_kelp_segs_to_large_tif.ipynb` — Accumulate per-scene kelp TIFs into a Zarr store on a 10m BC Albers grid, then export COG GeoTIFFs
-3. `3_kelp_probs_beta_binomial_mle.ipynb` — (Experimental/WIP) Beta-Binomial MLE probability estimation using Coiled on S3
 
-Notebooks must run in order. Notebooks 1 & 2 produce 0.5-1TB per year — update `WORKING_ROOT`/`ROOT_DIR` paths accordingly.
+Notebooks must run in order. Both notebooks produce 0.5-1TB per year — update `WORKING_ROOT`/`ROOT_DIR` paths accordingly.
 
 Shapefiles in `/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/"`:
 - `BC_KelpSearchArea_20mbathy_120mbuffer.shp` — Area of interest for searches
@@ -39,7 +38,7 @@ Shapefiles in `/mnt/data2/planet_kelp/v2/data/shapefiles/kelp_search_area/"`:
 - **Zarr compression**: Blosc+ZSTD, 1024x1024 chunks
 - **COG GeoTIFFs**: DEFLATE compression, 512x512 tiles, overviews at 2/4/8/16x
 - **Logging**: Uses `loguru` (`LOGURU_LEVEL` env var to control level)
-- **Distributed compute**: Dask local cluster (notebook 2), Coiled on AWS (notebook 3)
+- **Distributed compute**: Dask local cluster (notebook 2)
 
 ## Prerequisites
 

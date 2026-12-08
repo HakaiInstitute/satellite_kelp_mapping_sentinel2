@@ -2,7 +2,7 @@
 
 Map kelp extent along the British Columbia coast using Sentinel-2 satellite imagery and the [SKeMa](https://huggingface.co/HakaiInstitute/kelp-skema) machine learning model via [kelp-o-matic](https://github.com/HakaiInstitute/kelp-o-matic).
 
-The pipeline processes multi-year imagery through three stages: download & segmentation, accumulation into gridded frequency maps, and (optionally) statistical probability estimation.
+The pipeline processes multi-year imagery through two stages: download & segmentation, and accumulation into gridded frequency maps.
 
 ## Setup
 
@@ -42,10 +42,6 @@ Searches the Copernicus Data Space for Sentinel-2 L2A scenes within the kelp sea
 Reprojects all per-scene kelp TIFs to BC Albers (EPSG:3005) and accumulates them into a 10m resolution Zarr store using Dask distributed processing. Tracks `kelp_count` and `observation_count` per pixel, then computes `kelp_frequency`. Exports each layer as a Cloud-Optimized GeoTIFF.
 
 **Outputs:** Zarr store + COG GeoTIFFs with kelp frequency, kelp count, and observation count layers.
-
-### 3. Beta-Binomial Probability (optional) (`3_kelp_probs_beta_binomial_mle.ipynb`)
-
-Experimental workflow that estimates per-pixel kelp probability using Beta-Binomial Maximum Likelihood Estimation. Runs on AWS via [Coiled](https://www.coiled.io/) with data on S3. Not required for standard kelp extent outputs.
 
 ## Data
 
